@@ -368,6 +368,13 @@ body {
 <script>
 
 // ============================================================
+//  PASTE YOUR ANTHROPIC API KEY BETWEEN THE QUOTES BELOW
+//  This is the ONLY place you need to edit
+// ============================================================
+const API_KEY = 'PASTE-YOUR-KEY-HERE';
+// ============================================================
+
+const NEWS_PROMPT = `You are running the maritime newsletter news today task. Search for today's maritime industry news articles for a daily newsletter. Cover these 3 categories: 1. Local (Oregon or Vancouver WA area ports, shipping, waterways - Portland, Vancouver USA, Longview, Kalama, Coos Bay, Astoria, Columbia River, Willamette River, ILWU Local 8, Oregon Container Terminal, Harbor Industrial Terminal 6, Dredge Oregon, Columbia River Pilots, Pacific Northwest Waterways Association, US Coast Guard Pacific Northwest) 2. National (US maritime industry - ports, Coast Guard, MARAD, Navy shipbuilding, inland waterways, Jones Act, port infrastructure, US-flagged vessels, maritime workforce, Great Lakes, Gulf Coast) 3. Global (international shipping - container, bulk carriers, tankers, LNG carriers, port operations, vessel news, ocean freight, IMO regulations, decarbonization, maritime technology, green shipping). STRICT RULES: NO political content, NO Trump, NO tariffs, NO trade policy, NO executive orders, NO legislation, NO elections, NO military conflicts (Iran, Hormuz, Russia, Ukraine, Gaza). NO paywalled articles. NO articles older than 72 hours. INCLUDE ONLY: vessel news, port operations, infrastructure, technology, safety, environment, labor/workforce, cargo volumes, industry trends, cruise operations. Check these publications: Oregonian, Portland Business Journal, The Columbian, Daily Astorian, OPB, gCaptain, WorkBoat, Marine Log, Maritime Executive, Splash 24/7, Marine Link, Dredge Wire, Journal of Commerce Maritime, Seatrade Maritime, TradeWinds, American Shipper, Pacific Maritime Magazine. Only include articles with VERIFIED direct links to the specific article (not homepages, not section pages, not paywalled). Return ONLY raw JSON with no markdown and no code blocks: {"articles":[{"id":1,"category":"local","headline":"exact headline","summary":"1-2 sentence summary","source":"Source Name","url":"https://direct-article-url.com/path","date":"Month Day Year"}],"categoryStatus":{"local":"green","national":"green","global":"green"},"localNote":"only if no local articles found"}. categoryStatus: green=3+ articles found easily, orange=1-2 found with difficulty, red=none found. Aim for 9+ total articles.`;
 
 let runLog = [];
 let newsData = null;
@@ -527,10 +534,29 @@ categoryStatus: green=3+ articles, orange=1-2 found, red=none. Aim for 9+ total.
   let success = false;
 
   try {
-    const resp = await fetch('/.netlify/functions/news', { method: 'POST' });
-    const data = await resp.json();
-    if (!resp.ok) throw new Error(data.error || 'HTTP ' + resp.status);
-    parsed = data;
+    const resp = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': API_KEY,
+        'anthropic-version': '2023-06-01',
+        'anthropic-beta': 'web-search-2025-03-05'
+      },
+      body: JSON.stringify({
+        model: 'claude-sonnet-4-6',
+        max_tokens: 4000,
+        tools: [{ type: 'web_search_20250305', name: 'web_search' }],
+        messages: [{ role: 'user', content: NEWS_PROMPT }]
+      })
+    });
+    const apiData = await resp.json();
+    if (!resp.ok) throw new Error(apiData.error?.message || 'API error ' + resp.status);
+    let jsonStr = '';
+    for (const block of (apiData.content || [])) {
+      if (block.type === 'text') jsonStr += block.text;
+    }
+    jsonStr = jsonStr.trim().replace(/^```json\s*/i,'').replace(/^```\s*/i,'').replace(/\s*```$/i,'');
+    parsed = JSON.parse(jsonStr);
     newsData = parsed;
     renderArticles(parsed);
     updateStatus(parsed.categoryStatus || {});
