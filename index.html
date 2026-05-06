@@ -366,6 +366,9 @@ body {
 </div>
 
 <script>
+
+// ============================================================
+
 let runLog = [];
 let newsData = null;
 
@@ -483,6 +486,7 @@ function loadVessels() {
 }
 
 async function fetchNews() {
+
   const btn = document.getElementById('runBtn');
   const icon = document.getElementById('btnIcon');
   const txt = document.getElementById('btnTxt');
@@ -497,23 +501,42 @@ async function fetchNews() {
     document.getElementById(p + 'Stat').textContent = 'SCANNING...';
     document.getElementById(p + 'Count').textContent = '—';
   });
+  const prompt = `You are running the maritime newsletter "news today" task. Search for today's maritime industry news articles for a daily newsletter. Cover these 3 categories:
+
+1. Local (Oregon or Vancouver WA area ports, shipping, waterways — Portland, Vancouver USA, Longview, Kalama, Coos Bay, Astoria, Columbia River, Willamette River, ILWU Local 8, Oregon Container Terminal, Harbor Industrial Terminal 6, Dredge Oregon, Columbia River Pilots, Pacific Northwest Waterways Association, US Coast Guard Pacific Northwest)
+
+2. National (US maritime industry — ports, Coast Guard, MARAD, Navy shipbuilding, inland waterways, Jones Act, port infrastructure, US-flagged vessels, maritime workforce, Great Lakes, Gulf Coast)
+
+3. Global (international shipping — container, bulk carriers, tankers, LNG carriers, port operations, vessel news, ocean freight, IMO regulations, decarbonization, maritime technology, green shipping)
+
+STRICT RULES: NO political content, NO Trump, NO tariffs, NO trade policy, NO executive orders, NO legislation, NO elections, NO military conflicts (Iran, Hormuz, Russia, Ukraine, Gaza). NO paywalled articles. NO articles older than 72 hours.
+
+INCLUDE ONLY: vessel news, port operations, infrastructure, technology, safety, environment, labor/workforce, cargo volumes, industry trends, cruise operations.
+
+Check these publications first: Oregonian, Portland Business Journal, The Columbian, Daily Astorian, OPB, gCaptain, WorkBoat, Marine Log, Maritime Executive, Splash 24/7, Marine Link, Dredge Wire, Journal of Commerce Maritime, Seatrade Maritime, TradeWinds, American Shipper, Pacific Maritime Magazine.
+
+Only include articles with VERIFIED direct links to the specific article (not homepages, not section pages, not paywalled).
+
+Return ONLY raw JSON — no markdown, no code blocks:
+{"articles":[{"id":1,"category":"local","headline":"exact headline","summary":"1-2 sentence summary","source":"Source Name","url":"https://direct-article-url.com/path","date":"Month Day Year"}],"categoryStatus":{"local":"green","national":"green","global":"green"},"localNote":"only if no local articles"}
+
+categoryStatus: green=3+ articles, orange=1-2 found, red=none. Aim for 9+ total.`;
+
 
   let parsed = null;
   let success = false;
 
   try {
     const resp = await fetch('/.netlify/functions/news', { method: 'POST' });
-    if (!resp.ok) {
-      const err = await resp.json();
-      throw new Error(err.error || `HTTP ${resp.status}`);
-    }
-    parsed = await resp.json();
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || 'HTTP ' + resp.status);
+    parsed = data;
     newsData = parsed;
     renderArticles(parsed);
     updateStatus(parsed.categoryStatus || {});
     success = true;
   } catch(e) {
-    document.getElementById('artContainer').innerHTML = `<div class="err-panel">FEED ERROR — ${e.message}<br><span style="font-size:9px;opacity:0.6">Check that ANTHROPIC_API_KEY is set in Netlify environment variables</span></div>`;
+    document.getElementById('artContainer').innerHTML = `<div class="err-panel">FEED ERROR — ${e.message}<br><span style="font-size:9px;opacity:0.6">Check the function logs in Netlify dashboard</span></div>`;
     updateStatus({ local: 'red', national: 'red', global: 'red' });
   }
 

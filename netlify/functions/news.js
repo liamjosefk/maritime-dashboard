@@ -1,4 +1,18 @@
+const https = require('https');
+
 exports.handler = async function(event, context) {
+  if (event.httpMethod === 'OPTIONS') {
+    return {
+      statusCode: 200,
+      headers: {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Headers': 'Content-Type',
+        'Access-Control-Allow-Methods': 'POST, OPTIONS'
+      },
+      body: ''
+    };
+  }
+
   if (event.httpMethod !== 'POST') {
     return { statusCode: 405, body: 'Method Not Allowed' };
   }
@@ -8,7 +22,8 @@ exports.handler = async function(event, context) {
   if (!ANTHROPIC_API_KEY) {
     return {
       statusCode: 500,
-      body: JSON.stringify({ error: 'API key not configured. Add ANTHROPIC_API_KEY to Netlify environment variables.' })
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      body: JSON.stringify({ error: 'ANTHROPIC_API_KEY not set in environment variables' })
     };
   }
 
@@ -20,102 +35,96 @@ exports.handler = async function(event, context) {
 
 3. Global (international shipping — container, bulk carriers, tankers, LNG carriers, port operations, vessel news, ocean freight, IMO regulations, decarbonization, maritime technology, green shipping)
 
-STRICT RULES — EXCLUDE ALL OF THE FOLLOWING:
-- NO political content whatsoever
-- NO mentions of Trump, tariffs, trade policy, executive orders
-- NO legislation or government negotiations
-- NO elections or political campaigns  
-- NO military conflicts (Iran, Hormuz, Russia, Ukraine, Gaza, Red Sea conflict)
-- NO paywalled articles
-- NO articles older than 72 hours
+STRICT RULES: NO political content, NO Trump, NO tariffs, NO trade policy, NO executive orders, NO legislation, NO elections, NO military conflicts (Iran, Hormuz, Russia, Ukraine, Gaza). NO paywalled articles. NO articles older than 72 hours.
 
-INCLUDE ONLY:
-- Vessel news (launches, deliveries, groundings, salvage, milestones)
-- Port operations (cargo volumes, terminal expansions, infrastructure)
-- Shipbuilding (contracts, keel layings, deliveries, milestones)
-- Technology and innovation (autonomous vessels, green fuels, digital systems)
-- Safety and environment (spills, accidents, NTSB reports, IMO regulations)
-- Labor and workforce (union contracts, hiring, training programs)
-- Cargo volumes and industry trends
-- Cruise and passenger vessel operations
+INCLUDE ONLY: vessel news, port operations, infrastructure, technology, safety, environment, labor/workforce, cargo volumes, industry trends, cruise operations.
 
 Check these publications first: Oregonian, Portland Business Journal, The Columbian, Daily Astorian, OPB, gCaptain, WorkBoat, Marine Log, Maritime Executive, Splash 24/7, Marine Link, Dredge Wire, Journal of Commerce Maritime, Seatrade Maritime, TradeWinds, American Shipper, Pacific Maritime Magazine.
 
 Only include articles with VERIFIED direct links to the specific article (not homepages, not section pages, not paywalled).
 
-Return ONLY raw JSON — no markdown, no code blocks, no explanation. Exact format:
-{
-  "articles": [
-    {
-      "id": 1,
-      "category": "local",
-      "headline": "exact article headline",
-      "summary": "1-2 sentence factual summary of key facts and impact",
-      "source": "Publication Name",
-      "url": "https://direct-article-url.com/specific-article-path",
-      "date": "Month Day, Year"
-    }
-  ],
-  "categoryStatus": {
-    "local": "green",
-    "national": "green",
-    "global": "green"
-  },
-  "localNote": "only include this field if no local articles found"
-}
+Return ONLY raw JSON with no markdown and no code blocks:
+{"articles":[{"id":1,"category":"local","headline":"exact headline","summary":"1-2 sentence summary","source":"Source Name","url":"https://direct-article-url.com/path","date":"Month Day Year"}],"categoryStatus":{"local":"green","national":"green","global":"green"},"localNote":"only if no local articles"}
 
-Category status values: green = 3+ articles found easily, orange = 1-2 articles found with difficulty, red = no eligible articles found.
-Aim for at least 9 total articles (3 per category minimum).`;
+categoryStatus: green=3+ articles, orange=1-2 found, red=none. Aim for 9+ total.`;
 
-  try {
-    const response = await fetch('https://api.anthropic.com/v1/messages', {
+  const requestBody = JSON.stringify({
+    model: 'claude-sonnet-4-6',
+    max_tokens: 4000,
+    tools: [{ type: 'web_search_20250305', name: 'web_search' }],
+    messages: [{ role: 'user', content: prompt }]
+  });
+
+  const result = await new Promise((resolve, reject) => {
+    const options = {
+      hostname: 'api.anthropic.com',
+      path: '/v1/messages',
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'Content-Length': Buffer.byteLength(requestBody),
         'x-api-key': ANTHROPIC_API_KEY,
         'anthropic-version': '2023-06-01',
         'anthropic-beta': 'web-search-2025-03-05'
-      },
-      body: JSON.stringify({
-        model: 'claude-sonnet-4-6',
-        max_tokens: 4000,
-        tools: [{ type: 'web_search_20250305', name: 'web_search' }],
-        messages: [{ role: 'user', content: prompt }]
-      })
+      }
+    };
+
+    const req = https.request(options, (res) => {
+      let data = '';
+      res.on('data', chunk => data += chunk);
+      res.on('end', () => {
+        resolve({ status: res.statusCode, body: data });
+      });
     });
 
-    const data = await response.json();
+    req.on('error', reject);
+    req.setTimeout(55000, () => {
+      req.destroy();
+      reject(new Error('Request timeout after 55 seconds'));
+    });
+    req.write(requestBody);
+    req.end();
+  });
 
-    if (!response.ok) {
-      return {
-        statusCode: response.status,
-        body: JSON.stringify({ error: data.error?.message || 'Anthropic API error' })
-      };
-    }
+  if (result.status !== 200) {
+    let errMsg = `Anthropic API returned ${result.status}`;
+    try {
+      const errBody = JSON.parse(result.body);
+      errMsg = errBody.error?.message || errMsg;
+    } catch(e) {}
+    return {
+      statusCode: result.status,
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      body: JSON.stringify({ error: errMsg })
+    };
+  }
 
+  let parsed;
+  try {
+    const apiResponse = JSON.parse(result.body);
     let jsonStr = '';
-    for (const block of (data.content || [])) {
+    for (const block of (apiResponse.content || [])) {
       if (block.type === 'text') jsonStr += block.text;
     }
-
     jsonStr = jsonStr.trim()
       .replace(/^```json\s*/i, '')
       .replace(/^```\s*/i, '')
       .replace(/\s*```$/i, '');
-
-    const parsed = JSON.parse(jsonStr);
-
-    return {
-      statusCode: 200,
-      headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
-      body: JSON.stringify(parsed)
-    };
-
-  } catch (err) {
+    parsed = JSON.parse(jsonStr);
+  } catch(e) {
     return {
       statusCode: 500,
       headers: { 'Access-Control-Allow-Origin': '*' },
-      body: JSON.stringify({ error: err.message })
+      body: JSON.stringify({ error: 'Failed to parse response: ' + e.message })
     };
   }
+
+  return {
+    statusCode: 200,
+    headers: {
+      'Content-Type': 'application/json',
+      'Access-Control-Allow-Origin': '*'
+    },
+    body: JSON.stringify(parsed)
+  };
 };
